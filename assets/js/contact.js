@@ -4,6 +4,12 @@
  const result=document.querySelector('#quote-result');
  const text=document.querySelector('#quote-message');
  const status=document.querySelector('#quote-status');
+ const requestedService = new URLSearchParams(location.search).get('travaux');
+ const serviceSelect = form.elements.namedItem('travaux');
+ const requestedOption = Array.from(serviceSelect.options).find(
+  option => option.dataset.prestation === requestedService
+ );
+ if (requestedOption) serviceSelect.value = requestedOption.value;
  form.addEventListener('submit',event=>{
   event.preventDefault();
   if(!form.reportValidity())return;

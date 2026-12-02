@@ -1,21 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const siteRoot = "https://redav42-star.github.io/platrerie-peinture-forezienne/";
-const pages = [
-  "index.html",
-  "platrerie.html",
-  "bandes-a-joints-jointeur.html",
-  "peinture-airless.html",
-  "ratissage-enduits.html",
-  "cloisons-faux-plafonds.html",
-  "renovation-appartement.html",
-  "chantier-renovation-appartement-saint-etienne-2023.html",
-  "degats-des-eaux.html",
-  "quand-repeindre-apres-degat-des-eaux.html",
-  "professionnels.html",
-  "contact.html",
-];
+const pages = readdirSync(".").filter(
+  (file) => file.endsWith(".html") && !/^(?:404|google[0-9a-f]+)\.html$/.test(file)
+);
 const errors = [];
 const check = (condition, message) => {
   if (!condition) errors.push(message);
@@ -33,7 +22,9 @@ const localPath = (value) => {
 const attributes = (tag) => [...tag.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
 const srcsetValues = (tag) => [...tag.matchAll(/\bsrcset="([^"]+)"/g)]
   .flatMap((match) => match[1].split(",").map((entry) => entry.trim().split(/\s+/, 1)[0]));
-const tags = (html) => html.match(/<(?:a|img|source|script|link)\b[^>]*>/g) || [];
+const tags = (html) => html.match(/<(?:a|img|source|script|link|video)\b[^>]*>/g) || [];
+const meta = (html, attribute, value) =>
+  (html.match(/<meta\b[^>]*>/g) || []).filter((tag) => tag.includes(`${attribute}="${value}"`));
 
 for (const page of pages) {
   const html = read(page);
@@ -41,10 +32,15 @@ for (const page of pages) {
 
   check((html.match(/<title>[^<]+<\/title>/g) || []).length === 1, `${prefix} title absent ou dupliqué`);
   check((html.match(/<meta\b[^>]*\bname="description"[^>]*>/g) || []).length === 1, `${prefix} meta description absente ou dupliquée`);
-  check(html.includes('<meta content="index,follow" name="robots"'), `${prefix} robots index,follow absent`);
-  check(html.includes(`<link href="${canonicalFor(page)}" rel="canonical"`), `${prefix} canonical incorrecte`);
-  check(html.includes(`<meta content="${canonicalFor(page)}" property="og:url"`), `${prefix} og:url incorrecte`);
-  check(html.includes('property="og:image"') && html.includes('assets/media/accueil/hero-salon.jpg'), `${prefix} og:image master absent`);
+  check((html.match(/<h1\b/g) || []).length === 1, `${prefix} H1 absent ou dupliqué`);
+  check(meta(html, "name", "robots").every((tag) => !/\bnoindex\b/i.test(tag)), `${prefix} robots noindex`);
+  const canonicals = (html.match(/<link\b[^>]*>/g) || []).filter((tag) => tag.includes('rel="canonical"'));
+  check(canonicals.length === 1 && canonicals[0].includes(`href="${canonicalFor(page)}"`), `${prefix} canonical incorrecte`);
+  check(meta(html, "property", "og:url").some((tag) => tag.includes(`content="${canonicalFor(page)}"`)), `${prefix} og:url incorrecte`);
+  const socialImages = meta(html, "property", "og:image");
+  const socialImageUrl = socialImages[0]?.match(/\bcontent="([^"]+)"/)?.[1];
+  check(socialImages.length === 1 && socialImageUrl?.startsWith(siteRoot)
+    && existsSync(resolve(socialImageUrl.slice(siteRoot.length))), `${prefix} og:image absente ou introuvable`);
 
   const schemaBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   check(schemaBlocks.length === 1, `${prefix} bloc JSON-LD absent ou dupliqué`);
