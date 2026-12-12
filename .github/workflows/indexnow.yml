@@ -32,10 +32,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verifier le site avant de le signaler
-        run: npm run check
-
-      - name: Attendre le deploiement Pages du commit
+      - name: Attendre une version Pages publiee qui contient ce commit
+        id: pages
         uses: actions/github-script@v7
         with:
           script: |
@@ -51,7 +49,25 @@ jobs:
                 });
 
                 core.info(`Pages: commit=${build.commit}, status=${build.status} (tentative ${attempt}/${maxAttempts})`);
-                if (build.commit === targetSha && build.status === "built") return;
+                if (build.status === "built" && /^[a-f0-9]{40}$/i.test(build.commit)) {
+                  if (build.commit === targetSha) {
+                    core.setOutput("commit", targetSha);
+                    return;
+                  }
+
+                  // Un build plus recent peut avoir remplace le build demande.
+                  const { data: comparison } = await github.rest.repos.compareCommits({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    base: targetSha,
+                    head: build.commit,
+                  });
+                  if (comparison.status === "ahead" && comparison.behind_by === 0) {
+                    core.info(`Pages: la version publiee ${build.commit} contient ${targetSha}.`);
+                    core.setOutput("commit", build.commit);
+                    return;
+                  }
+                }
                 if (build.commit === targetSha && build.status === "errored") {
                   core.setFailed(`Le deploiement GitHub Pages du commit ${targetSha} a echoue.`);
                   return;
@@ -67,7 +83,17 @@ jobs:
 
             core.setFailed(`GitHub Pages n'a pas publie le commit ${targetSha} avant le delai imparti.`);
 
+      - name: Recuperer la version effectivement publiee si elle differe
+        if: steps.pages.outputs.commit != github.sha
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pages.outputs.commit }}
+          persist-credentials: false
+
+      - name: Verifier le site avant de le signaler
+        run: npm run check
+
       - name: Prevenir IndexNow
         # A GitHub Pages build can be superseded before its URLs are submitted.
         # Submit the whole small sitemap once the latest build is published.
-        run: node scripts/submit-indexnow.mjs "" "$GITHUB_SHA"
+        run: node scripts/submit-indexnow.mjs "" HEAD
